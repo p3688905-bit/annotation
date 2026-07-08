@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文史學術註解格式管理工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 文史學術氛圍字體 */
+        body {
+            font-family: "Noto Serif TC", "PMingLiU", "MingLiU", "新細明體", serif;
+            background-color: #fcfbf9;
+            color: #2c2825;
+        }
+        .ui-sans {
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        ::selection {
+            background: #e6d5c3;
+        }
+        .tab-btn.active {
+            background-color: #8c6b4a;
+            color: white;
+            border-color: #8c6b4a;
+        }
+        .tab-btn {
+            transition: all 0.2s;
+        }
+        /* 隱藏滾動條但保留功能 (針對引文區塊) */
+        .hide-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .hide-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .hide-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #e6d5c3;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8 relative">
+
+    <div class="max-w-5xl mx-auto">
+        <!-- Header -->
+        <header class="mb-8 text-center border-b border-[#e6d5c3] pb-6">
+            <h1 class="text-3xl font-bold mb-2 text-[#5c4028]">文史學術註解格式產生器</h1>
+            <p class="text-gray-600 ui-sans text-sm">適用於中國文學、歷史研究領域，自動生成註腳與參考書目格式</p>
+        </header>
+
+        <div class="flex flex-col md:flex-row gap-8">
+            <!-- 左側/上方：分類選擇與輸入表單 -->
+            <div class="w-full md:w-1/2 bg-white p-6 rounded-lg shadow-sm border border-[#e6d5c3]">
+                
+                <!-- 頁籤選擇區 -->
+                <div class="flex flex-wrap gap-2 mb-6 ui-sans" id="tabs-container">
+                    <!-- Tabs will be generated here -->
+                </div>
+
+                <!-- 動態表單區 -->
+                <form id="citation-form" class="space-y-4 ui-sans">
+                    <!-- Fields will be generated here -->
+                </form>
+                
+                <div class="mt-6 pt-4 border-t border-gray-100 flex justify-end">
+                    <button type="button" onclick="clearForm()" class="px-4 py-2 text-sm text-gray-500 hover:text-gray-700 transition-colors ui-sans">
+                        清除重填
+                    </button>
+                </div>
+            </div>
+
+            <!-- 右側/下方：結果輸出區 -->
+            <div class="w-full md:w-1/2 flex flex-col gap-6">
+                
+                <!-- 註腳輸出 -->
+                <div class="bg-white p-6 rounded-lg shadow-sm border border-[#e6d5c3] flex-1 relative">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-xl font-bold text-[#5c4028]">📝 註腳格式 (Footnote)</h2>
+                        <button onclick="copyText('footnote-output')" class="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1 rounded ui-sans transition-colors">
+                            複製
+                        </button>
+                    </div>
+                    <div class="p-4 bg-[#f9f8f6] min-h-[100px] rounded text-lg leading-relaxed break-all" id="footnote-output">
+                        請在左側輸入資料...
+                    </div>
+                    <p class="text-xs text-gray-400 mt-2 ui-sans">提示：註腳通常包含具體的引用頁碼（或葉碼），且出版/版本資訊多置於括號內。</p>
+                </div>
+
+                <!-- 參考書目輸出 -->
+                <div class="bg-white p-6 rounded-lg shadow-sm border border-[#e6d5c3] flex-1 relative">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-xl font-bold text-[#5c4028]">📚 參考書目 (Bibliography)</h2>
+                        <button onclick="copyText('biblio-output')" class="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1 rounded ui-sans transition-colors">
+                            複製
+                        </button>
+                    </div>
+                    <div class="p-4 bg-[#f9f8f6] min-h-[100px] rounded text-lg leading-relaxed break-all" id="biblio-output">
+                        請在左側輸入資料...
+                    </div>
+                    <p class="text-xs text-gray-400 mt-2 ui-sans">提示：參考書目通常不包含單一引用的卷數與葉碼，且版本資訊不加括號。</p>
+                </div>
+
+                <!-- 訊息提示 -->
+                <div id="toast" class="hidden fixed bottom-4 right-4 bg-[#8c6b4a] text-white px-4 py-2 rounded shadow-lg ui-sans transition-opacity z-50">
+                    已複製到剪貼簿！
+                </div>
+            </div>
+        </div>
+
+        <!-- 暫存清單與匯出區塊 (包含專案管理) -->
+        <div class="mt-8 bg-white p-6 rounded-lg shadow-sm border border-[#e6d5c3]">
+            
+            <!-- 專案管理區 -->
+            <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 bg-[#f9f8f6] p-4 rounded-md border border-[#e6d5c3] mb-6">
+                <div class="flex items-center gap-3 w-full md:w-auto">
+                    <label class="text-sm font-bold text-[#5c4028] ui-sans whitespace-nowrap">目前研究專案：</label>
+                    <select id="project-selector" onchange="switchProject(this.value)" class="flex-1 md:w-64 border border-gray-300 rounded-md p-2 ui-sans focus:ring-[#8c6b4a] focus:border-[#8c6b4a] shadow-sm">
+                        <!-- 專案選項動態生成 -->
+                    </select>
+                </div>
+                <div class="flex flex-wrap gap-2 w-full md:w-auto">
+                    <button onclick="createProject()" class="text-sm bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded shadow-sm ui-sans transition-colors">
+                        ➕ 新增專案
+                    </button>
+                    <button onclick="renameProject()" class="text-sm bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded shadow-sm ui-sans transition-colors">
+                        ✏️ 重新命名
+                    </button>
+                    <button onclick="deleteProject()" class="text-sm bg-white border border-red-200 hover:bg-red-50 text-red-600 px-3 py-1.5 rounded shadow-sm ui-sans transition-colors">
+                        🗑️ 刪除專案
+                    </button>
+                </div>
+            </div>
+
+            <!-- 清單操作列 -->
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 pb-4 border-b border-gray-100 gap-4">
+                <h2 class="text-2xl font-bold text-[#5c4028] flex items-center gap-2">
+                    <span>🗂️ 專案暫存清單</span>
+                    <span id="list-count" class="text-sm bg-[#e6d5c3] text-[#5c4028] px-2 py-0.5 rounded-full ui-sans">0</span>
+                </h2>
+                <div class="flex flex-wrap gap-2">
+                    <button onclick="addToList()" class="bg-[#8c6b4a] hover:bg-[#7a5c3f] text-white px-4 py-2 rounded shadow-sm ui-sans transition-colors flex items-center gap-1">
+                        <span>➕ 加入清單 (含引文)</span>
+                    </button>
+                    <button onclick="exportToWord()" class="bg-[#2b579a] hover:bg-[#1e3f73] text-white px-4 py-2 rounded shadow-sm ui-sans transition-colors flex items-center gap-1">
+                        <span>📄 匯出此專案為 Word</span>
+                    </button>
+                    <button onclick="clearCurrentProjectList()" class="bg-red-50 hover:bg-red-100 text-red-600 px-4 py-2 rounded shadow-sm ui-sans transition-colors">
+                        清空此專案清單
+                    </button>
+                </div>
+            </div>
+            
+            <div id="saved-list-container" class="space-y-4 max-h-[600px] overflow-y-auto pr-2 hide-scrollbar">
+                <!-- 暫存項目會顯示在這裡 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 客製化 Modal 對話框 -->
+    <div id="custom-modal" class="hidden fixed inset-0 bg-black bg-opacity-40 z-[100] flex items-center justify-center ui-sans transition-opacity p-4">
+        <div class="bg-white rounded-lg shadow-2xl w-full max-w-sm overflow-hidden transform transition-all">
+            <div class="p-6">
+                <h3 id="modal-title" class="text-xl font-bold text-[#5c4028] mb-3">標題</h3>
+                <p id="modal-message" class="text-gray-600 mb-4 whitespace-pre-wrap leading-relaxed text-sm">訊息內容</p>
+                <input type="text" id="modal-input" class="hidden w-full border border-gray-300 rounded-md p-2 text-gray-800 focus:ring-2 focus:ring-[#8c6b4a] focus:border-transparent outline-none transition-all" />
+            </div>
+            <div class="bg-gray-50 px-6 py-4 flex justify-end gap-3 border-t border-gray-100">
+                <button id="modal-btn-cancel" class="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-md text-sm font-medium transition-colors focus:outline-none">取消</button>
+                <button id="modal-btn-confirm" class="px-4 py-2 bg-[#8c6b4a] hover:bg-[#7a5c3f] text-white rounded-md text-sm font-medium transition-colors focus:outline-none">確認</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 彈出視窗管理器 (取代原生 prompt/alert/confirm) ---
+        const uiModal = {
+            show: function(options) {
+                return new Promise((resolve) => {
+                    const el = document.getElementById('custom-modal');
+                    const titleEl = document.getElementById('modal-title');
+                    const messageEl = document.getElementById('modal-message');
+                    const inputEl = document.getElementById('modal-input');
+                    const btnCancel = document.getElementById('modal-btn-cancel');
+                    const btnConfirm = document.getElementById('modal-btn-confirm');
+
+                    titleEl.innerText = options.title || '提示';
+                    messageEl.innerText = options.message || '';
+                    
+                    if (options.type === 'prompt') {
+                        inputEl.classList.remove('hidden');
+                        inputEl.value = options.defaultValue || '';
+                    } else {
+                        inputEl.classList.add('hidden');
+                    }
+
+                    if (options.type === 'alert') {
+                        btnCancel.classList.add('hidden');
+                    } else {
+                        btnCancel.classList.remove('hidden');
+                        btnCancel.innerText = options.cancelText || '取消';
+                    }
+                    
+                    if (options.isDestructive) {
+                        btnConfirm.className = "px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-md text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-red-600 focus:ring-offset-2";
+                    } else {
+                        btnConfirm.className = "px-4 py-2 bg-[#8c6b4a] hover:bg-[#7a5c3f] text-white rounded-md text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-[#8c6b4a] focus:ring-offset-2";
+                    }
+                    btnConfirm.innerText = options.confirmText || '確認';
+
+                    el.classList.remove('hidden');
+
+                    if (options.type === 'prompt') {
+                        setTimeout(() => inputEl.focus(), 50);
+                        inputEl.onkeydown = (e) => {
+                            if (e.key === 'Enter') btnConfirm.click();
+                        };
+                    } else {
+                        inputEl.onkeydown = null;
+                    }
+
+                    const cleanup = () => {
+                        el.classList.add('hidden');
+                        btnConfirm.onclick = null;
+                        btnCancel.onclick = null;
+                    };
+
+                    btnConfirm.onclick = () => {
+                        cleanup();
+                        if (options.type === 'prompt') {
+                            resolve(inputEl.value);
+                        } else {
+                            resolve(true);
+                        }
+                    };
+
+                    btnCancel.onclick = () => {
+                        cleanup();
+                        resolve(options.type === 'prompt' ? null : false);
+                    };
+                });
+            }
+        };
+
+        // --- 欄位定義庫 ---
+        const fieldDefs = {
+            author: { label: '作者 / 編者', type: 'text', placeholder: '如：王國維 / 王鳴盛' },
+            bookTitle: { label: '書名', type: 'text', placeholder: '如：人間詞話 / 十七史商榷' },
+            articleTitle: { label: '篇名 / 論文名稱', type: 'text', placeholder: '如：殷周制度論' },
+            journalTitle: { label: '期刊名稱', type: 'text', placeholder: '如：歷史語言研究所集刊' },
+            editor: { label: '編者', type: 'text', placeholder: '如：傅斯年' },
+            volume: { label: '卷 (可不填)', type: 'text', placeholder: '如：2', width: 'w-1/2' },
+            issue: { label: '期', type: 'text', placeholder: '如：3', width: 'w-1/2' },
+            school: { label: '學校', type: 'text', placeholder: '如：國立臺灣大學', width: 'w-1/2' },
+            department: { label: '系所', type: 'text', placeholder: '如：中國文學系', width: 'w-1/2' },
+            degree: { label: '學位', type: 'text', placeholder: '如：碩士、博士' },
+            location: { label: '出版地', type: 'text', placeholder: '如：臺北', width: 'w-1/2' },
+            publisher: { label: '出版者 / 書局', type: 'text', placeholder: '如：臺灣商務印書館', width: 'w-1/2' },
+            year: { label: '年份', type: 'text', placeholder: '如：1998 / 民87' },
+            page: { label: '註腳頁碼', type: 'text', placeholder: '如：12 或 12-15', width: 'w-1/2' },
+            pageRange: { label: '書目起訖頁碼', type: 'text', placeholder: '如：1-25', width: 'w-1/2' },
+            siteName: { label: '網站名稱', type: 'text', placeholder: '如：中央研究院漢籍電子文獻' },
+            url: { label: '網址 (URL)', type: 'url', placeholder: 'https://...' },
+            accessDate: { label: '檢索日期', type: 'text', placeholder: '如：2023年10月1日' },
+            dynasty: { label: '朝代 (可不填)', type: 'text', placeholder: '如：清 或 明', width: 'w-1/2' },
+            ancientVolume: { label: '卷數 / 篇名', type: 'text', placeholder: '如：卷12 或 〈學而〉', width: 'w-1/2' },
+            edition: { label: '版本 / 叢書資訊', type: 'text', placeholder: '如：四部叢刊初編本 / 明萬曆刊本' },
+            folio: { label: '葉碼 / 頁碼', type: 'text', placeholder: '需含單位，如：葉5上', width: 'w-1/2' },
+            quote: { label: '📜 引文內容 / 筆記 (選填)', type: 'textarea', placeholder: '請貼上您要引用的原文摘錄，或填寫您的閱讀筆記...\n(此內容將一併匯出至 Word 檔)' }
+        };
+
+        const categories = {
+            book: { id: 'book', name: '現代專書', fields: ['author', 'bookTitle', 'location', 'publisher', 'year', 'page', 'quote'] },
+            ancient: { id: 'ancient', name: '版刻古籍', fields: ['dynasty', 'author', 'bookTitle', 'ancientVolume', 'edition', 'folio', 'quote'] }, 
+            journal: { id: 'journal', name: '期刊論文', fields: ['author', 'articleTitle', 'journalTitle', 'volume', 'issue', 'year', 'page', 'pageRange', 'quote'] },
+            chapter: { id: 'chapter', name: '專書論文', fields: ['author', 'articleTitle', 'editor', 'bookTitle', 'location', 'publisher', 'year', 'page', 'pageRange', 'quote'] },
+            thesis: { id: 'thesis', name: '學位論文', fields: ['author', 'articleTitle', 'school', 'department', 'degree', 'year', 'page', 'quote'] },
+            web: { id: 'web', name: '網路文獻', fields: ['author', 'articleTitle', 'siteName', 'url', 'accessDate', 'quote'] }
+        };
+
+        let currentCategory = 'book';
+        const formEl = document.getElementById('citation-form');
+        const footnoteEl = document.getElementById('footnote-output');
+        const biblioEl = document.getElementById('biblio-output');
+
+        // --- 多專案資料結構與管理 ---
+        let projects = [];
+        let currentProjectId = null;
+
+        function initProjects() {
+            const savedProjects = localStorage.getItem('citationProjects');
+            const legacyList = localStorage.getItem('citationList');
+
+            if (savedProjects) {
+                projects = JSON.parse(savedProjects);
+                currentProjectId = localStorage.getItem('currentProjectId') || projects[0].id;
+                if (!projects.find(p => p.id === currentProjectId)) {
+                    currentProjectId = projects[0].id;
+                }
+            } else {
+                const defaultId = 'proj_' + Date.now();
+                projects = [{
+                    id: defaultId,
+                    name: '預設研究專案',
+                    citations: legacyList ? JSON.parse(legacyList) : []
+                }];
+                currentProjectId = defaultId;
+                if (legacyList) localStorage.removeItem('citationList'); 
+                saveProjectsData();
+            }
+            renderProjectSelector();
+        }
+
+        function saveProjectsData() {
+            localStorage.setItem('citationProjects', JSON.stringify(projects));
+            localStorage.setItem('currentProjectId', currentProjectId);
+        }
+
+        function getCurrentProject() {
+            return projects.find(p => p.id === currentProjectId);
+        }
+
+        function renderProjectSelector() {
+            const selector = document.getElementById('project-selector');
+            selector.innerHTML = projects.map(p => 
+                `<option value="${p.id}" ${p.id === currentProjectId ? 'selected' : ''}>📁 ${p.name} (${p.citations.length})</option>`
+            ).join('');
+            renderList(); 
+        }
+
+        function switchProject(projectId) {
+            currentProjectId = projectId;
+            saveProjectsData();
+            renderList();
+        }
+
+        // 修改為 Async 以支援客製化 Modal
+        async function createProject() {
+            const name = await uiModal.show({
+                type: 'prompt',
+                title: '新增專案',
+                message: '請輸入新研究專案的名稱：',
+                defaultValue: '新研究專案'
+            });
+            if (name !== null && name.trim() !== '') {
+                const newId = 'proj_' + Date.now();
+                projects.push({
+                    id: newId,
+                    name: name.trim(),
+                    citations: []
+                });
+                currentProjectId = newId;
+                saveProjectsData();
+                renderProjectSelector();
+                showToast(`已建立並切換至「${name}」`);
+            }
+        }
+
+        // 修改為 Async 以支援客製化 Modal
+        async function renameProject() {
+            const project = getCurrentProject();
+            if (!project) return;
+            const newName = await uiModal.show({
+                type: 'prompt',
+                title: '重新命名專案',
+                message: '請輸入新的專案名稱：',
+                defaultValue: project.name
+            });
+            if (newName !== null && newName.trim() !== '') {
+                project.name = newName.trim();
+                saveProjectsData();
+                renderProjectSelector();
+                showToast('專案已重新命名');
+            }
+        }
+
+        // 修改為 Async 以支援客製化 Modal
+        async function deleteProject() {
+            if (projects.length <= 1) {
+                await uiModal.show({
+                    type: 'alert',
+                    title: '操作限制',
+                    message: '這是最後一個專案，無法刪除！\n若不需使用，您可以選擇「清空清單」或「重新命名」。'
+                });
+                return;
+            }
+            const project = getCurrentProject();
+            const confirmed = await uiModal.show({
+                type: 'confirm',
+                title: '刪除專案',
+                message: `確定要刪除專案「${project.name}」及其所有註解嗎？\n此動作無法復原！`,
+                confirmText: '確定刪除',
+                isDestructive: true
+            });
+            
+            if (confirmed) {
+                projects = projects.filter(p => p.id !== currentProjectId);
+                currentProjectId = projects[0].id; 
+                saveProjectsData();
+                renderProjectSelector();
+                showToast('專案已刪除');
+            }
+        }
+
+        // --- 核心工具初始化 ---
+        function init() {
+            initProjects();
+            renderTabs();
+            
+            const draft = JSON.parse(localStorage.getItem('citationDraft'));
+            if (draft && draft.category && categories[draft.category]) {
+                currentCategory = draft.category;
+                renderTabs();
+                renderForm(currentCategory);
+                if (draft.data) {
+                    Object.keys(draft.data).forEach(key => {
+                        const el = document.getElementById(key);
+                        if (el) el.value = draft.data[key];
+                    });
+                }
+            } else {
+                renderForm(currentCategory);
+            }
+            generateCitation();
+        }
+
+        function renderTabs() {
+            const container = document.getElementById('tabs-container');
+            container.innerHTML = '';
+            Object.values(categories).forEach(cat => {
+                const btn = document.createElement('button');
+                btn.className = `tab-btn px-4 py-2 border border-gray-300 rounded-md text-sm font-medium focus:outline-none ${currentCategory === cat.id ? 'active' : 'bg-white text-gray-700 hover:bg-gray-50'}`;
+                btn.textContent = cat.name;
+                btn.onclick = () => {
+                    currentCategory = cat.id;
+                    renderTabs();
+                    renderForm(cat.id);
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        function renderForm(catId) {
+            formEl.innerHTML = '';
+            const fields = categories[catId].fields;
+            let rowDiv = null;
+
+            fields.forEach((fieldName, index) => {
+                const field = fieldDefs[fieldName];
+                const widthClass = field.width || 'w-full';
+                const wrapper = document.createElement('div');
+                wrapper.className = `${widthClass} px-1 mb-4`;
+                
+                if (field.type === 'textarea') {
+                    wrapper.innerHTML = `
+                        <div class="mt-4 border-t border-gray-100 pt-4">
+                            <label class="block text-sm font-bold text-[#8c6b4a] mb-2">${field.label}</label>
+                            <textarea id="${fieldName}" rows="4"
+                                class="w-full border border-[#e6d5c3] bg-[#fdfbf9] rounded-md shadow-sm p-3 focus:ring-[#8c6b4a] focus:border-[#8c6b4a]" 
+                                placeholder="${field.placeholder}"
+                                oninput="generateCitation()"></textarea>
+                        </div>
+                    `;
+                    formEl.appendChild(wrapper);
+                    rowDiv = null;
+                } else {
+                    wrapper.innerHTML = `
+                        <label class="block text-sm font-medium text-gray-700 mb-1">${field.label}</label>
+                        <input type="${field.type}" id="${fieldName}" 
+                            class="w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-[#8c6b4a] focus:border-[#8c6b4a]" 
+                            placeholder="${field.placeholder}"
+                            oninput="generateCitation()">
+                    `;
+
+                    if (widthClass === 'w-1/2') {
+                        if (!rowDiv) {
+                            rowDiv = document.createElement('div');
+                            rowDiv.className = 'flex -mx-1';
+                            formEl.appendChild(rowDiv);
+                        }
+                        rowDiv.appendChild(wrapper);
+                        if (index === fields.length - 1 || !fieldDefs[fields[index + 1]].width) {
+                             rowDiv = null;
+                        }
+                    } else {
+                        formEl.appendChild(wrapper);
+                        rowDiv = null;
+                    }
+                }
+            });
+            generateCitation();
+        }
+
+        function getVal(id) {
+            const el = document.getElementById(id);
+            return el ? el.value.trim() : '';
+        }
+
+        function generateCitation() {
+            let footnote = '';
+            let biblio = '';
+            const data = {};
+            categories[currentCategory].fields.forEach(f => { data[f] = getVal(f); });
+
+            const hasData = Object.keys(data).some(key => key !== 'quote' && data[key] !== '');
+            if (!hasData) {
+                footnoteEl.innerHTML = '<span class="text-gray-400">請在左側輸入資料以預覽結果...</span>';
+                biblioEl.innerHTML = '<span class="text-gray-400">請在左側輸入資料以預覽結果...</span>';
+                return;
+            }
+
+            const joinArr = (arr, sep) => arr.filter(Boolean).join(sep);
+
+            try {
+                if (currentCategory === 'book') {
+                    const pubInfo = joinArr([data.location, data.publisher], '：');
+                    const pubDate = joinArr([pubInfo, data.year ? `${data.year}年` : ''], '，');
+                    const pubStrF = pubDate ? `（${pubDate}）` : '';
+                    const pubStrB = pubDate ? `，${pubDate}` : '';
+                    const authorStr = data.author ? `${data.author}，` : '';
+                    const titleStr = data.bookTitle ? `《${data.bookTitle}》` : '';
+                    const pageStr = data.page ? `，頁${data.page}` : '';
+                    footnote = `${authorStr}${titleStr}${pubStrF}${pageStr}。`;
+                    biblio = `${authorStr}${titleStr}${pubStrB}。`;
+                }
+                else if (currentCategory === 'ancient') {
+                    let dynAuthStr = '';
+                    if(data.dynasty && data.author) dynAuthStr = `〔${data.dynasty}〕${data.author}，`;
+                    else if(data.dynasty) dynAuthStr = `〔${data.dynasty}〕`;
+                    else if(data.author) dynAuthStr = `${data.author}，`;
+
+                    const titleStr = data.bookTitle ? `《${data.bookTitle}》` : '';
+                    const editionF = data.edition ? `（${data.edition}）` : ''; 
+                    const editionB = data.edition ? `，${data.edition}` : '';   
+                    const volStr = data.ancientVolume ? `，${data.ancientVolume}` : '';
+                    const folioStr = data.folio ? `，${data.folio}` : '';
+
+                    footnote = `${dynAuthStr}${titleStr}${editionF}${volStr}${folioStr}。`;
+                    biblio = `${dynAuthStr}${titleStr}${editionB}。`;
+                }
+                else if (currentCategory === 'journal') {
+                    const authorStr = data.author ? `${data.author}，` : '';
+                    const artStr = data.articleTitle ? `〈${data.articleTitle}〉，` : '';
+                    const jourStr = data.journalTitle ? `《${data.journalTitle}》` : '';
+                    let volIssue = '';
+                    if (data.volume && data.issue) volIssue = `第${data.volume}卷第${data.issue}期`;
+                    else if (data.volume) volIssue = `第${data.volume}卷`;
+                    else if (data.issue) volIssue = `第${data.issue}期`;
+                    const yearStrF = data.year ? `（${data.year}年）` : '';
+                    const yearStrB = data.year ? `，${data.year}年` : '';
+                    const pageStr = data.page ? `，頁${data.page}` : '';
+                    const rangeStr = data.pageRange ? `，頁${data.pageRange}` : '';
+                    footnote = `${authorStr}${artStr}${jourStr}${volIssue}${yearStrF}${pageStr}。`;
+                    biblio = `${authorStr}${artStr}${jourStr}${volIssue}${yearStrB}${rangeStr}。`;
+                }
+                else if (currentCategory === 'thesis') {
+                    const authorStr = data.author ? `${data.author}，` : '';
+                    const artStr = data.articleTitle ? `〈${data.articleTitle}〉` : '';
+                    const schoolInfo = joinArr([data.school, data.department, data.degree ? `${data.degree}論文` : ''], '');
+                    const pubDate = joinArr([schoolInfo, data.year ? `${data.year}年` : ''], '，');
+                    const pubStrF = pubDate ? `（${pubDate}）` : '';
+                    const pubStrB = pubDate ? `，${pubDate}` : '';
+                    const pageStr = data.page ? `，頁${data.page}` : '';
+                    footnote = `${authorStr}${artStr}${pubStrF}${pageStr}。`;
+                    biblio = `${authorStr}${artStr}${pubStrB}。`;
+                }
+                else if (currentCategory === 'chapter') {
+                    const authorStr = data.author ? `${data.author}，` : '';
+                    const artStr = data.articleTitle ? `〈${data.articleTitle}〉，` : '';
+                    const editorStr = data.editor ? `收於${data.editor}編，` : '';
+                    const bookStr = data.bookTitle ? `《${data.bookTitle}》` : '';
+                    const pubInfo = joinArr([data.location, data.publisher], '：');
+                    const pubDate = joinArr([pubInfo, data.year ? `${data.year}年` : ''], '，');
+                    const pubStrF = pubDate ? `（${pubDate}）` : '';
+                    const pubStrB = pubDate ? `，${pubDate}` : '';
+                    const pageStr = data.page ? `，頁${data.page}` : '';
+                    const rangeStr = data.pageRange ? `，頁${data.pageRange}` : '';
+                    footnote = `${authorStr}${artStr}${editorStr}${bookStr}${pubStrF}${pageStr}。`;
+                    biblio = `${authorStr}${artStr}${editorStr}${bookStr}${pubStrB}${rangeStr}。`;
+                }
+                else if (currentCategory === 'web') {
+                    const authorStr = data.author ? `${data.author}，` : '';
+                    const artStr = data.articleTitle ? `〈${data.articleTitle}〉，` : '';
+                    const siteStr = data.siteName ? `${data.siteName}，` : '';
+                    const urlStr = data.url ? `網址：${data.url}` : '';
+                    const dateStr = data.accessDate ? `（檢索日期：${data.accessDate}）` : '';
+                    const text = `${authorStr}${artStr}${siteStr}${urlStr}${dateStr}。`;
+                    footnote = text;
+                    biblio = text;
+                }
+
+                footnote = footnote.replace(/，，/g, '，').replace(/，。/g, '。').replace(/。。/g, '。').replace(/^，/, '');
+                biblio = biblio.replace(/，，/g, '，').replace(/，。/g, '。').replace(/。。/g, '。').replace(/^，/, '');
+
+                footnoteEl.innerText = footnote;
+                biblioEl.innerText = biblio;
+
+                localStorage.setItem('citationDraft', JSON.stringify({ category: currentCategory, data: data }));
+
+            } catch (error) {
+                console.error("生成錯誤", error);
+            }
+        }
+
+        function clearForm() {
+            const inputs = formEl.querySelectorAll('input, textarea');
+            inputs.forEach(input => input.value = '');
+            generateCitation();
+            localStorage.removeItem('citationDraft');
+        }
+
+        // 修改為 Async 以支援客製化 Modal
+        async function copyText(elementId) {
+            const textToCopy = document.getElementById(elementId).innerText;
+            if (textToCopy.includes("請在左側輸入資料")) return;
+
+            const tempTextArea = document.createElement("textarea");
+            tempTextArea.value = textToCopy;
+            document.body.appendChild(tempTextArea);
+            tempTextArea.select();
+            try {
+                document.execCommand('copy');
+                showToast('已複製到剪貼簿！');
+            } catch (err) {
+                await uiModal.show({
+                    type: 'alert',
+                    title: '複製失敗',
+                    message: '無法自動複製，請手動反白複製。'
+                });
+            }
+            document.body.removeChild(tempTextArea);
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            if(message) toast.innerText = message;
+            toast.classList.remove('hidden');
+            setTimeout(() => { toast.classList.add('hidden'); }, 2000);
+        }
+
+        // 修改為 Async 以支援客製化 Modal
+        async function addToList() {
+            const footnote = footnoteEl.innerText;
+            const biblio = biblioEl.innerText;
+            const quoteText = getVal('quote');
+
+            if (footnote.includes("請在左側輸入資料") || !footnote.trim()) {
+                await uiModal.show({
+                    type: 'alert',
+                    title: '提示',
+                    message: '目前沒有可加入的註解內容！請先在左側輸入資料。'
+                });
+                return;
+            }
+
+            const project = getCurrentProject();
+            project.citations.push({
+                id: Date.now().toString(),
+                footnote: footnote,
+                biblio: biblio,
+                quote: quoteText,
+                categoryName: categories[currentCategory].name
+            });
+            
+            saveProjectsData();
+            renderProjectSelector(); 
+            showToast('✅ 已加入當前專案清單！');
+            
+            document.getElementById('quote').value = '';
+            generateCitation();
+        }
+
+        function removeFromList(id) {
+            const project = getCurrentProject();
+            project.citations = project.citations.filter(item => item.id !== id);
+            saveProjectsData();
+            renderProjectSelector(); 
+        }
+
+        // 修改為 Async 以支援客製化 Modal
+        async function clearCurrentProjectList() {
+            const project = getCurrentProject();
+            if (project.citations.length === 0) return;
+            
+            const confirmed = await uiModal.show({
+                type: 'confirm',
+                title: '清空清單',
+                message: `確定要清空「${project.name}」的所有暫存註解嗎？此動作無法復原！`,
+                confirmText: '確定清空',
+                isDestructive: true
+            });
+            
+            if (confirmed) {
+                project.citations = [];
+                saveProjectsData();
+                renderProjectSelector();
+                showToast('已清空清單');
+            }
+        }
+
+        function renderList() {
+            const container = document.getElementById('saved-list-container');
+            const countEl = document.getElementById('list-count');
+            const project = getCurrentProject();
+            
+            countEl.innerText = project ? project.citations.length : 0;
+
+            if (!project || project.citations.length === 0) {
+                container.innerHTML = `<div class="text-center text-gray-400 py-8 ui-sans">專案「${project ? project.name : ''}」目前沒有暫存的註解。<br>請在上方輸入資料後點擊「➕ 加入清單」。</div>`;
+                return;
+            }
+
+            container.innerHTML = project.citations.map((item, index) => `
+                <div class="bg-[#f9f8f6] p-4 rounded-md border border-[#e6d5c3] relative flex gap-4 items-start group">
+                    <div class="flex-shrink-0 w-6 h-6 bg-[#8c6b4a] text-white rounded-full flex items-center justify-center text-sm mt-1">
+                        ${index + 1}
+                    </div>
+                    <div class="flex-grow space-y-2 w-full">
+                        <div>
+                            <span class="text-xs font-bold text-gray-500 bg-gray-200 px-2 py-0.5 rounded mr-2 ui-sans">${item.categoryName}</span>
+                        </div>
+                        
+                        ${item.quote ? `
+                        <div class="mt-2 mb-3 p-3 bg-white border-l-4 border-[#8c6b4a] text-gray-700 text-sm rounded shadow-sm break-all whitespace-pre-wrap font-serif">「${item.quote}」</div>
+                        ` : ''}
+
+                        <p class="text-gray-800"><span class="font-bold text-[#5c4028] text-sm ui-sans mr-2">註腳:</span>${item.footnote}</p>
+                        <p class="text-gray-800"><span class="font-bold text-[#5c4028] text-sm ui-sans mr-2">書目:</span>${item.biblio}</p>
+                    </div>
+                    <button onclick="removeFromList('${item.id}')" class="text-red-400 hover:text-red-600 p-2 opacity-0 group-hover:opacity-100 transition-opacity ui-sans" title="刪除此項">
+                        刪除
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        // 修改為 Async 以支援客製化 Modal
+        async function exportToWord() {
+            const project = getCurrentProject();
+            if (!project || project.citations.length === 0) {
+                await uiModal.show({
+                    type: 'alert',
+                    title: '無法匯出',
+                    message: '當前專案清單目前為空，請先加入註解。'
+                });
+                return;
+            }
+
+            const hasQuotes = project.citations.some(item => item.quote && item.quote.trim() !== '');
+
+            const html = `
+            <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+            <head>
+                <meta charset='utf-8'>
+                <title>${project.name} - 文獻註解</title>
+                <style>
+                    body { font-family: "PMingLiU", "MingLiU", "新細明體", serif; font-size: 12pt; }
+                    h1 { font-size: 16pt; font-family: "Microsoft JhengHei", "微軟正黑體", sans-serif; text-align: center; }
+                    h2 { font-size: 14pt; font-family: "Microsoft JhengHei", "微軟正黑體", sans-serif; margin-top: 24px; border-bottom: 1px solid #ccc; padding-bottom: 5px; }
+                    p { line-height: 1.5; margin-bottom: 10px; }
+                    .footnote-list { margin-bottom: 30px; line-height: 1.5; }
+                    .biblio-list { margin-bottom: 30px; line-height: 1.5; list-style-type: none; padding-left: 0; }
+                    .biblio-list li { margin-bottom: 8px; padding-left: 2em; text-indent: -2em; }
+                    
+                    /* 引文樣式 */
+                    .quote-block { margin-bottom: 24px; }
+                    .quote-text { margin-left: 24px; margin-right: 24px; margin-bottom: 8px; font-family: "Kaiti", "標楷體", serif; }
+                    .quote-source { text-align: right; font-size: 11pt; color: #333; }
+                </style>
+            </head>
+            <body>
+                <h1>${project.name} - 文獻清單</h1>
+                
+                <h2>一、引文與筆記 (Quotes & Notes)</h2>
+                ${hasQuotes ? 
+                    project.citations.map((item, index) => item.quote ? `
+                        <div class="quote-block">
+                            <p><strong>[${index + 1}]</strong></p>
+                            <p class="quote-text">「${item.quote.replace(/\n/g, '<br>')}」</p>
+                            <p class="quote-source">— ${item.footnote}</p>
+                        </div>
+                    ` : '').join('')
+                    : '<p style="color: #666;">（此專案尚無引文紀錄）</p>'
+                }
+                
+                <br>
+                <h2>二、註腳格式 (Footnotes)</h2>
+                <ol class="footnote-list">
+                    ${project.citations.map(item => `<li>${item.footnote}</li>`).join('')}
+                </ol>
+                
+                <br>
+                <h2>三、參考書目 (Bibliography)</h2>
+                <ul class="biblio-list">
+                    ${project.citations.map(item => `<li>${item.biblio}</li>`).join('')}
+                </ul>
+            </body>
+            </html>
+            `;
+
+            const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            
+            const safeName = project.name.replace(/[\\/:*?"<>|]/g, "_"); 
+            const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+            link.download = `${safeName}_文獻筆記_${dateStr}.doc`;
+            
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            
+            showToast(`📄 已匯出「${project.name}」Word 檔！`);
+        }
+
+        window.onload = init;
+
+    </script>
+</body>
+</html>
